@@ -1,6 +1,6 @@
 const { app, BrowserWindow, ipcMain } = require('electron');
 const http = require('node:http');
-const { inspectWindow, activateTab } = require('./cdp');
+const { inspectWindow } = require('./cdp');
 const { createWindowFocuser } = require('./focus');
 
 const API_HOST = '127.0.0.1';
@@ -160,13 +160,12 @@ ipcMain.handle('set-ignore-muted', async (_event, value) => {
 ipcMain.handle('activate', async (_event, id) => {
   const entry = entries.get(String(id));
   if (!entry) throw new Error('该窗口已关闭');
-  if (entry.tab) {
-    try { await activateTab(entry.tab); }
-    catch { /* 调试页面不可用时，仍尝试前置已打开的浏览器窗口 */ }
-  }
-  await focusMacWindow(entry.id);
-  entry.acknowledged = entry.signature || '';
-  entry.alert = false;
+  const signature = entry.signature;
+  if (!await focusMacWindow(entry.id, entry.tab)) return;
+  const current = entries.get(entry.id);
+  if (!current || current.port !== entry.port || current.signature !== signature) return;
+  current.acknowledged = signature || '';
+  current.alert = false;
   send('state', { connected: true, entries: viewEntries(), mode, groupId, ignoreMuted });
 });
 
@@ -174,6 +173,7 @@ app.whenReady().then(() => {
   const smokeTest = process.argv.includes('--smoke-test');
   win = new BrowserWindow({
     width: 770, height: 620, minWidth: 330, minHeight: 440,
+    acceptFirstMouse: true,
     show: !smokeTest,
     title: '比特 WhatsApp 消息监控',
     backgroundColor: '#f6f8fa',

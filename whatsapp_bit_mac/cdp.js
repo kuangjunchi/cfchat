@@ -104,20 +104,22 @@ async function inspectWindow(port, ignoreMuted = true) {
   };
 }
 
-async function activateTab(tab) {
-  await cdpCommand(tab.webSocketDebuggerUrl, 'Page.bringToFront');
+async function activateTab(tab, signal) {
   try {
     const browser = await getJson(new URL('/json/version', `http://127.0.0.1:${new URL(tab.webSocketDebuggerUrl).port}`).href);
     if (browser.webSocketDebuggerUrl) {
       const result = await cdpCommand(browser.webSocketDebuggerUrl, 'Browser.getWindowForTarget', { targetId: tab.id });
-      if (result.windowId != null) {
+      if (result.windowId != null && result.bounds?.windowState === 'minimized') {
+        signal?.throwIfAborted();
         await cdpCommand(browser.webSocketDebuggerUrl, 'Browser.setWindowBounds', {
           windowId: result.windowId,
           bounds: { windowState: 'normal' }
         });
       }
     }
-  } catch { /* macOS 的原生置前会继续执行 */ }
+  } catch { /* 部分内核不支持管理窗口，仍可切换标签页。 */ }
+  signal?.throwIfAborted();
+  await cdpCommand(tab.webSocketDebuggerUrl, 'Page.bringToFront');
 }
 
 module.exports = { inspectWindow, activateTab, getJson, cdpCommand, READ_UNREAD, readUnreadExpression };
